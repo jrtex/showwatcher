@@ -28,4 +28,7 @@ data class ShowEntity(
     val updatedAt: Long,
     @ColumnInfo(name = "archivedAt")
     val archivedAt: Long?,
+    /** Set by hand on an archived show known not to be renewed; cleared whenever the show is reactivated. */
+    @ColumnInfo(defaultValue = "0")
+    val canceled: Boolean = false,
 )

@@ -73,6 +73,13 @@ class ArchiveDetailViewModel @Inject constructor(
         }
     }
 
+    /** Manual "Canceled" checkbox: the Archive tab moves canceled shows into a dimmed bottom section. */
+    fun setCanceled(canceled: Boolean) {
+        val current = _uiState.value as? UiState.Content ?: return
+        _uiState.value = UiState.Content(current.data.copy(show = current.data.show.copy(canceled = canceled)))
+        viewModelScope.launch { repository.setCanceled(showId, canceled) }
+    }
+
     /**
      * Same place/shape as Show Detail's "Refresh" (ShowDetailViewModel.refresh): checks TMDB for
      * a season released since this show archived. If one exists the show is reactivated onto it

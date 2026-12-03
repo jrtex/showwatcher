@@ -3,6 +3,7 @@ package com.example.showwatcher.di
 import android.content.Context
 import androidx.room.Room
 import com.example.showwatcher.data.local.EpisodeDao
+import com.example.showwatcher.data.local.MIGRATION_1_2
 import com.example.showwatcher.data.local.SeasonCacheDao
 import com.example.showwatcher.data.local.ShowDao
 import com.example.showwatcher.data.local.ShowWatcherDatabase
@@ -19,7 +20,9 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ShowWatcherDatabase =
-        Room.databaseBuilder(context, ShowWatcherDatabase::class.java, "showwatcher.db").build()
+        Room.databaseBuilder(context, ShowWatcherDatabase::class.java, "showwatcher.db")
+            .addMigrations(MIGRATION_1_2)
+            .build()
 
     @Provides
     fun provideShowDao(database: ShowWatcherDatabase): ShowDao = database.showDao()

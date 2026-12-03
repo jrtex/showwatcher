@@ -101,6 +101,18 @@ fun ArchiveDetailScreen(
                                         Text("Reactivate")
                                     }
                                 }
+                                Row(
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .clickable { viewModel.setCanceled(!show.canceled) },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = show.canceled,
+                                        onCheckedChange = { viewModel.setCanceled(it) },
+                                    )
+                                    Text("Canceled")
+                                }
                             }
                         }
                         LazyColumn(modifier = Modifier.fillMaxWidth()) {

@@ -292,6 +292,34 @@ class ShowRepositoryImplTest {
         assertTrue(episodeDao.getForSeason(showId, 2).first().watched)
     }
 
+    // ---- setCanceled (manual "Canceled" flag on archived shows) ----
+
+    @Test
+    fun `setCanceled persists the flag and can be unset`() = runTest {
+        val showId = seedShow(currentSeason = 2, totalSeasons = 2)
+        showDao.archive(showId, archivedAt = 555L, updatedAt = 555L)
+
+        clock.time = 2_000_000L
+        repository.setCanceled(showId, true)
+        assertTrue(showDao.getById(showId)!!.canceled)
+        assertEquals(2_000_000L, showDao.getById(showId)!!.updatedAt)
+        assertEquals(ShowStatus.ARCHIVED, showDao.getById(showId)!!.status)
+
+        repository.setCanceled(showId, false)
+        assertFalse(showDao.getById(showId)!!.canceled)
+    }
+
+    @Test
+    fun `reactivate clears the canceled flag`() = runTest {
+        val showId = seedShow(currentSeason = 2, totalSeasons = 2)
+        showDao.archive(showId, archivedAt = 555L, updatedAt = 555L)
+        repository.setCanceled(showId, true)
+
+        repository.reactivateShow(showId)
+
+        assertFalse(showDao.getById(showId)!!.canceled)
+    }
+
     @Test
     fun `addShow marks episodes 1 through N watched by episode number`() = runTest {
         tmdb.showDetailsResult = AppResult.Success(
@@ -508,6 +536,7 @@ class ShowRepositoryImplTest {
     fun `refreshArchivedShow reactivates onto the next season when TMDB has one past currentSeason`() = runTest {
         val showId = seedShow(currentSeason = 3, totalSeasons = 3)
         showDao.archive(showId, archivedAt = 555L, updatedAt = 555L)
+        repository.setCanceled(showId, true)
         seedEpisode(showId, season = 3, episodeNumber = 1, watched = true)
 
         tmdb.showDetailsResult = AppResult.Success(
@@ -528,6 +557,7 @@ class ShowRepositoryImplTest {
         assertNull(show.archivedAt)
         assertEquals(4, show.currentSeason)
         assertEquals(4, show.totalSeasons)
+        assertFalse(show.canceled)
 
         val newSeasonEpisodes = episodeDao.getForSeason(showId, 4)
         assertEquals(1, newSeasonEpisodes.size)
@@ -538,6 +568,7 @@ class ShowRepositoryImplTest {
     fun `refreshArchivedShow leaves the show archived when TMDB has nothing past currentSeason`() = runTest {
         val showId = seedShow(currentSeason = 3, totalSeasons = 3)
         showDao.archive(showId, archivedAt = 555L, updatedAt = 555L)
+        repository.setCanceled(showId, true)
 
         tmdb.showDetailsResult = AppResult.Success(
             TmdbShowDetails(tmdbId = 42L, title = "Test Show", posterPath = null, firstAirYear = 2020, trackedSeasonNumbers = listOf(1, 2, 3)),
@@ -549,6 +580,7 @@ class ShowRepositoryImplTest {
 
         val show = showDao.getById(showId)!!
         assertEquals(ShowStatus.ARCHIVED, show.status)
+        assertTrue(show.canceled)
         assertEquals(555L, show.archivedAt)
         assertEquals(3, show.currentSeason)
     }

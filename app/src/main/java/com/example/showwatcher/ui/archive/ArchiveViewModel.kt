@@ -32,23 +32,32 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
+/** Archived shows split into those that may still be renewed and those manually marked canceled. */
+data class ArchiveShows(
+    val archived: List<ShowWithLastWatchedEpisode>,
+    val canceled: List<ShowWithLastWatchedEpisode>,
+) {
+    val all: List<ShowWithLastWatchedEpisode> get() = archived + canceled
+}
+
 @HiltViewModel
 class ArchiveViewModel @Inject constructor(
     private val repository: ShowRepository,
     private val settingsRepository: SettingsRepository,
     clock: Clock,
 ) : ViewModel() {
-    val uiState: StateFlow<UiState<List<ShowWithLastWatchedEpisode>>> =
+    val uiState: StateFlow<UiState<ArchiveShows>> =
         combine(repository.observeShowsByLastWatchedEpisode(ShowStatus.ARCHIVED), settingsRepository.sortOrder) { shows, order ->
-            shows.sortedByShowOrder(
+            val (archived, canceled) = shows.sortedByShowOrder(
                 order,
                 kind = ShowListKind.ACTIVE_OR_ARCHIVE,
                 today = clock.today(),
                 title = { it.show.title },
                 sortDate = { it.lastWatchedEpisodeAirDate },
-            )
+            ).partition { !it.show.canceled }
+            ArchiveShows(archived = archived, canceled = canceled)
         }
-            .map<List<ShowWithLastWatchedEpisode>, UiState<List<ShowWithLastWatchedEpisode>>> { UiState.Content(it) }
+            .map<ArchiveShows, UiState<ArchiveShows>> { UiState.Content(it) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UiState.Loading)
 
     val viewMode: StateFlow<ViewMode> = settingsRepository.viewMode
@@ -76,7 +85,7 @@ class ArchiveViewModel @Inject constructor(
      */
     fun refreshAll() {
         if (_isRefreshing.value) return
-        val ids = (uiState.value as? UiState.Content)?.data?.map { it.show.id } ?: return
+        val ids = (uiState.value as? UiState.Content)?.data?.all?.map { it.show.id } ?: return
         if (ids.isEmpty()) return
 
         viewModelScope.launch {

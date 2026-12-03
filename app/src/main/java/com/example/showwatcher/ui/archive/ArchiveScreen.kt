@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.CircularProgressIndicator
@@ -23,13 +24,16 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.showwatcher.data.ViewMode
+import com.example.showwatcher.data.local.ShowWithLastWatchedEpisode
 import com.example.showwatcher.ui.common.RefreshEvent
+import com.example.showwatcher.ui.common.ShowListEntry
 import com.example.showwatcher.ui.common.UiState
 import com.example.showwatcher.ui.common.asListEntries
 import com.example.showwatcher.ui.common.episodeLine
 import com.example.showwatcher.ui.common.withMonthHeaders
 import com.example.showwatcher.ui.components.BannerHost
 import com.example.showwatcher.ui.components.EmptyState
+import com.example.showwatcher.ui.components.SectionDivider
 import com.example.showwatcher.ui.components.ShowCard
 import com.example.showwatcher.ui.components.ShowListRow
 import com.example.showwatcher.ui.components.ShowsOverflowMenu
@@ -77,47 +81,27 @@ fun ArchiveScreen(
                         CircularProgressIndicator()
                     }
                     is UiState.Content -> {
-                        if (current.data.isEmpty()) {
+                        val data = current.data
+                        if (data.all.isEmpty()) {
                             EmptyState("No archived shows yet — finish a season to see it here.")
                         } else if (viewMode == ViewMode.LIST) {
-                            val entries = if (showMonthHeaders) {
-                                current.data.withMonthHeaders("shows", itemKey = { it.show.id }, date = { it.lastWatchedEpisodeAirDate })
-                            } else {
-                                current.data.asListEntries { it.show.id }
-                            }
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(vertical = 8.dp),
-                            ) {
-                                showListEntries(entries) { item ->
-                                    ShowListRow(
-                                        title = item.show.title,
-                                        subtitle = episodeLine(
-                                            season = item.lastWatchedSeasonNumber,
-                                            episode = item.lastWatchedEpisodeNumber,
-                                            name = item.lastWatchedEpisodeName,
-                                            airDate = item.lastWatchedEpisodeAirDate,
-                                            fallback = "No episodes watched",
-                                        ),
-                                        posterPath = item.show.posterPath,
-                                        onClick = { onShowClick(item.show.id) },
-                                    )
-                                }
-                            }
+                            ArchiveList(data, showMonthHeaders, onShowClick)
                         } else {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(2),
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(12.dp),
                             ) {
-                                items(current.data, key = { it.show.id }) { item ->
-                                    ShowCard(
-                                        title = item.show.title,
-                                        posterPath = item.show.posterPath,
-                                        onClick = { onShowClick(item.show.id) },
-                                        modifier = Modifier.padding(6.dp),
-                                        footer = { Text("${item.show.currentSeason} season(s) completed") },
-                                    )
+                                items(data.archived, key = { it.show.id }) { item ->
+                                    ArchiveShowCard(item, dimmed = false, onShowClick = onShowClick)
+                                }
+                                if (data.canceled.isNotEmpty()) {
+                                    item(key = "canceled-header", span = { GridItemSpan(maxLineSpan) }) {
+                                        SectionDivider("Canceled")
+                                    }
+                                    items(data.canceled, key = { it.show.id }) { item ->
+                                        ArchiveShowCard(item, dimmed = true, onShowClick = onShowClick)
+                                    }
                                 }
                             }
                         }
@@ -138,4 +122,53 @@ fun ArchiveScreen(
             }
         }
     }
+}
+
+@Composable
+private fun ArchiveShowCard(item: ShowWithLastWatchedEpisode, dimmed: Boolean, onShowClick: (Long) -> Unit) {
+    ShowCard(
+        title = item.show.title,
+        posterPath = item.show.posterPath,
+        onClick = { onShowClick(item.show.id) },
+        modifier = Modifier.padding(6.dp),
+        dimmed = dimmed,
+        footer = { Text("${item.show.currentSeason} season(s) completed") },
+    )
+}
+
+@Composable
+private fun ArchiveList(data: ArchiveShows, showMonthHeaders: Boolean, onShowClick: (Long) -> Unit) {
+    fun entries(shows: List<ShowWithLastWatchedEpisode>, prefix: String): List<ShowListEntry<ShowWithLastWatchedEpisode>> =
+        if (showMonthHeaders) shows.withMonthHeaders(prefix, itemKey = { it.show.id }, date = { it.lastWatchedEpisodeAirDate })
+        else shows.asListEntries { it.show.id }
+
+    val archived = entries(data.archived, "archived")
+    val canceled = entries(data.canceled, "canceled")
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = 8.dp),
+    ) {
+        showListEntries(archived) { item -> ArchiveListRow(item, dimmed = false, onShowClick = onShowClick) }
+        if (canceled.isNotEmpty()) {
+            item(key = "canceled-header") { SectionDivider("Canceled") }
+            showListEntries(canceled) { item -> ArchiveListRow(item, dimmed = true, onShowClick = onShowClick) }
+        }
+    }
+}
+
+@Composable
+private fun ArchiveListRow(item: ShowWithLastWatchedEpisode, dimmed: Boolean, onShowClick: (Long) -> Unit) {
+    ShowListRow(
+        title = item.show.title,
+        subtitle = episodeLine(
+            season = item.lastWatchedSeasonNumber,
+            episode = item.lastWatchedEpisodeNumber,
+            name = item.lastWatchedEpisodeName,
+            airDate = item.lastWatchedEpisodeAirDate,
+            fallback = "No episodes watched",
+        ),
+        posterPath = item.show.posterPath,
+        onClick = { onShowClick(item.show.id) },
+        dimmed = dimmed,
+    )
 }

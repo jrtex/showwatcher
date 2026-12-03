@@ -138,14 +138,14 @@ interface ShowDao {
     suspend fun archive(showId: Long, status: String = ShowStatus.ARCHIVED, archivedAt: Long, updatedAt: Long)
 
     @Query(
-        "UPDATE shows SET status = :status, archivedAt = NULL, updatedAt = :updatedAt " +
+        "UPDATE shows SET status = :status, archivedAt = NULL, canceled = 0, updatedAt = :updatedAt " +
             "WHERE id = :showId",
     )
     suspend fun reactivate(showId: Long, status: String = ShowStatus.ACTIVE, updatedAt: Long)
 
     /** Reactivate onto a specific (newly-discovered) season, e.g. a renewal found via archive refresh. */
     @Query(
-        "UPDATE shows SET status = :status, archivedAt = NULL, currentSeason = :currentSeason, " +
+        "UPDATE shows SET status = :status, archivedAt = NULL, canceled = 0, currentSeason = :currentSeason, " +
             "totalSeasons = :totalSeasons, updatedAt = :updatedAt WHERE id = :showId",
     )
     suspend fun reactivateWithSeason(
@@ -155,6 +155,9 @@ interface ShowDao {
         updatedAt: Long,
         status: String = ShowStatus.ACTIVE,
     )
+
+    @Query("UPDATE shows SET canceled = :canceled, updatedAt = :updatedAt WHERE id = :showId")
+    suspend fun setCanceled(showId: Long, canceled: Boolean, updatedAt: Long)
 
     @Query("DELETE FROM shows WHERE id = :showId")
     suspend fun deleteById(showId: Long)

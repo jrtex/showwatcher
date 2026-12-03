@@ -261,6 +261,10 @@ class ShowRepositoryImpl @Inject constructor(
         showDao.reactivate(showId = showId, updatedAt = clock.nowMillis())
     }
 
+    override suspend fun setCanceled(showId: Long, canceled: Boolean) {
+        showDao.setCanceled(showId = showId, canceled = canceled, updatedAt = clock.nowMillis())
+    }
+
     override suspend fun refreshArchivedShow(showId: Long): AppResult<ArchiveRefreshOutcome> {
         val show = showDao.getById(showId)
             ?: return AppResult.Error(AppError.Unknown(IllegalStateException("Show $showId not found")))

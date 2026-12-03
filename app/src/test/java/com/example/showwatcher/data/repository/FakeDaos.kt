@@ -56,7 +56,7 @@ class FakeShowDao : ShowDao {
 
     override suspend fun reactivate(showId: Long, status: String, updatedAt: Long) {
         val existing = shows.getValue(showId)
-        shows[showId] = existing.copy(status = status, archivedAt = null, updatedAt = updatedAt)
+        shows[showId] = existing.copy(status = status, archivedAt = null, canceled = false, updatedAt = updatedAt)
     }
 
     override suspend fun reactivateWithSeason(
@@ -70,10 +70,16 @@ class FakeShowDao : ShowDao {
         shows[showId] = existing.copy(
             status = status,
             archivedAt = null,
+            canceled = false,
             currentSeason = currentSeason,
             totalSeasons = totalSeasons,
             updatedAt = updatedAt,
         )
+    }
+
+    override suspend fun setCanceled(showId: Long, canceled: Boolean, updatedAt: Long) {
+        val existing = shows.getValue(showId)
+        shows[showId] = existing.copy(canceled = canceled, updatedAt = updatedAt)
     }
 
     override suspend fun deleteById(showId: Long) {

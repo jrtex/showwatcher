@@ -57,6 +57,9 @@ interface ShowRepository {
     /** §4.5: no TMDB check, no currentSeason change. */
     suspend fun reactivateShow(showId: Long)
 
+    /** Manually marks an archived show as canceled (or not); only affects how the Archive groups it. */
+    suspend fun setCanceled(showId: Long, canceled: Boolean)
+
     /**
      * Post-implementation feature (the "v2 nicety" flagged in ANDROID_HANDOFF.md §4.5): checks
      * TMDB for a season past the archived show's frozen `currentSeason` — i.e. a renewal. If one
