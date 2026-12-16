@@ -55,6 +55,8 @@ class ArchiveDetailViewModel @Inject constructor(
             } else {
                 UiState.Content(ArchiveDetailData(show, repository.getDistinctSeasonNumbers(showId)))
             }
+            // A renewed show is listed under Upcoming, so re-check it on open like the rest of that tab.
+            if (show?.renewed == true) refreshInternal(force = false)
         }
     }
 
@@ -75,9 +77,37 @@ class ArchiveDetailViewModel @Inject constructor(
 
     /** Manual "Canceled" checkbox: the Archive tab moves canceled shows into a dimmed bottom section. */
     fun setCanceled(canceled: Boolean) {
-        val current = _uiState.value as? UiState.Content ?: return
-        _uiState.value = UiState.Content(current.data.copy(show = current.data.show.copy(canceled = canceled)))
+        updateShow {
+            it.copy(
+                canceled = canceled,
+                renewed = it.renewed && !canceled,
+                manualPremiereDate = it.manualPremiereDate.takeUnless { canceled },
+            )
+        }
         viewModelScope.launch { repository.setCanceled(showId, canceled) }
+    }
+
+    /** Manual "Renewed" checkbox: lists the show under Upcoming until TMDB has the new season. */
+    fun setRenewed(renewed: Boolean) {
+        updateShow {
+            it.copy(
+                renewed = renewed,
+                canceled = it.canceled && !renewed,
+                manualPremiereDate = it.manualPremiereDate.takeIf { renewed },
+            )
+        }
+        viewModelScope.launch { repository.setRenewed(showId, renewed) }
+    }
+
+    fun setPremiereDate(date: String?) {
+        updateShow { it.copy(manualPremiereDate = date) }
+        viewModelScope.launch { repository.setManualPremiereDate(showId, date) }
+    }
+
+    /** Optimistic local copy of what the matching repository call writes. */
+    private fun updateShow(transform: (ShowEntity) -> ShowEntity) {
+        val current = _uiState.value as? UiState.Content ?: return
+        _uiState.value = UiState.Content(current.data.copy(show = transform(current.data.show)))
     }
 
     /**
@@ -88,21 +118,23 @@ class ArchiveDetailViewModel @Inject constructor(
      * show. If TMDB has nothing new, the show stays archived and a banner says so.
      */
     fun refresh() {
+        viewModelScope.launch { refreshInternal(force = true) }
+    }
+
+    private suspend fun refreshInternal(force: Boolean) {
         if (_isRefreshing.value) return
-        viewModelScope.launch {
-            _isRefreshing.value = true
-            when (val result = repository.refreshArchivedShow(showId)) {
-                is AppResult.Success -> {
-                    val newSeason = result.value.newSeasonNumber
-                    if (newSeason != null) {
-                        _events.emit(ArchiveDetailEvent.NavigateToShowDetail(showId))
-                    } else {
-                        _events.emit(ArchiveDetailEvent.Banner("No new seasons found"))
-                    }
+        _isRefreshing.value = true
+        when (val result = repository.refreshArchivedShow(showId, force)) {
+            is AppResult.Success -> {
+                val newSeason = result.value.newSeasonNumber
+                if (newSeason != null) {
+                    _events.emit(ArchiveDetailEvent.NavigateToShowDetail(showId))
+                } else if (force) {
+                    _events.emit(ArchiveDetailEvent.Banner("No new seasons found"))
                 }
-                is AppResult.Error -> _events.emit(ArchiveDetailEvent.Error(result.error.toUserMessage()))
             }
-            _isRefreshing.value = false
+            is AppResult.Error -> _events.emit(ArchiveDetailEvent.Error(result.error.toUserMessage()))
         }
+        _isRefreshing.value = false
     }
 }

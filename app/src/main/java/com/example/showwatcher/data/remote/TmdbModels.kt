@@ -16,6 +16,8 @@ data class TmdbShowDetails(
     val firstAirYear: Int?,
     /** Season numbers with season 0 ("Specials") excluded, ascending (ANDROID_HANDOFF.md §3). */
     val trackedSeasonNumbers: List<Int>,
+    /** Season-level premiere dates; TMDB can have one before it lists any episodes. Undated seasons are absent. */
+    val seasonAirDates: Map<Int, String> = emptyMap(),
 )
 
 data class TmdbSeasonEpisodes(

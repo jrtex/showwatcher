@@ -2,7 +2,9 @@ package com.example.showwatcher.ui.common
 
 import com.example.showwatcher.data.SortOrder
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /** An entry in a list-view show list: either a month divider or a show row. */
 sealed interface ShowListEntry<out T> {
@@ -27,6 +29,22 @@ fun formatAirDate(isoDate: String): String {
     val parsed = runCatching { isoParser().parse(isoDate) }.getOrNull() ?: return isoDate
     return SimpleDateFormat("MMM d, yyyy", Locale.US).format(parsed)
 }
+
+/** "Premieres Nov 3, 2026" for an official date, "Expected …" for a hand-entered one. */
+fun formatPremiere(isoDate: String?, isManual: Boolean): String = when {
+    isoDate == null -> "Release date TBA"
+    isManual -> "Expected ${formatAirDate(isoDate)}"
+    else -> "Premieres ${formatAirDate(isoDate)}"
+}
+
+// The Material date picker represents a day as its UTC midnight, whatever the device's time zone,
+// so both conversions below must use UTC or the date shifts by one day.
+private fun utcIsoFormat() = isoParser().apply { timeZone = TimeZone.getTimeZone("UTC") }
+
+fun pickerMillisToIsoDate(millis: Long): String = utcIsoFormat().format(Date(millis))
+
+fun isoDateToPickerMillis(isoDate: String): Long? =
+    runCatching { utcIsoFormat().parse(isoDate) }.getOrNull()?.time
 
 /** "2026-11-03" → "November 2026"; null or unparseable → [NO_DATE_LABEL]. */
 fun formatMonthHeader(isoDate: String?): String {

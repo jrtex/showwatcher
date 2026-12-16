@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.example.showwatcher.data.local.EpisodeDao
 import com.example.showwatcher.data.local.MIGRATION_1_2
+import com.example.showwatcher.data.local.MIGRATION_2_3
 import com.example.showwatcher.data.local.SeasonCacheDao
 import com.example.showwatcher.data.local.ShowDao
 import com.example.showwatcher.data.local.ShowWatcherDatabase
@@ -21,7 +22,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ShowWatcherDatabase =
         Room.databaseBuilder(context, ShowWatcherDatabase::class.java, "showwatcher.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides

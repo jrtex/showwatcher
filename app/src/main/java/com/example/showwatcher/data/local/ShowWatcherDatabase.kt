@@ -12,9 +12,19 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+/** v3: adds the manual "renewed" flag, premiere dates, and the archived-show check timestamp. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE shows ADD COLUMN renewed INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE shows ADD COLUMN manualPremiereDate TEXT")
+        db.execSQL("ALTER TABLE shows ADD COLUMN seasonAirDate TEXT")
+        db.execSQL("ALTER TABLE shows ADD COLUMN tmdbCheckedAt INTEGER")
+    }
+}
+
 @Database(
     entities = [ShowEntity::class, EpisodeEntity::class, SeasonCacheMetaEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class ShowWatcherDatabase : RoomDatabase() {

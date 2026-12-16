@@ -19,6 +19,7 @@ import com.example.showwatcher.data.local.TransactionRunner
 import com.example.showwatcher.data.remote.TmdbEpisode
 import com.example.showwatcher.data.remote.TmdbRemoteDataSource
 import com.example.showwatcher.data.remote.TmdbSearchResult
+import com.example.showwatcher.data.remote.TmdbShowDetails
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 
@@ -93,6 +94,7 @@ class ShowRepositoryImpl @Inject constructor(
             createdAt = now,
             updatedAt = now,
             archivedAt = null,
+            seasonAirDate = details.seasonAirDates[startingSeason],
         )
 
         return try {
@@ -209,6 +211,7 @@ class ShowRepositoryImpl @Inject constructor(
                 updatedAt = now,
             )
             upsertSeasonEpisodes(show.id, nextSeasonNumber, nextSeason.episodes, now)
+            storeOfficialDate(show.id, nextSeasonNumber, details, nextSeason.episodes)
         }
 
         val advancedShow = showDao.getById(show.id)!!
@@ -250,6 +253,7 @@ class ShowRepositoryImpl @Inject constructor(
         transactionRunner.run {
             showDao.updateMetadata(showId, details.title, details.posterPath, details.trackedSeasonNumbers.size, now)
             upsertSeasonEpisodes(showId, season, seasonEpisodes.episodes, now)
+            storeOfficialDate(showId, season, details, seasonEpisodes.episodes)
         }
 
         return AppResult.Success(
@@ -265,9 +269,22 @@ class ShowRepositoryImpl @Inject constructor(
         showDao.setCanceled(showId = showId, canceled = canceled, updatedAt = clock.nowMillis())
     }
 
-    override suspend fun refreshArchivedShow(showId: Long): AppResult<ArchiveRefreshOutcome> {
+    override suspend fun setRenewed(showId: Long, renewed: Boolean) {
+        showDao.setRenewed(showId = showId, renewed = renewed, updatedAt = clock.nowMillis())
+    }
+
+    override suspend fun setManualPremiereDate(showId: Long, date: String?) {
+        showDao.setManualPremiereDate(showId = showId, date = date, updatedAt = clock.nowMillis())
+    }
+
+    override suspend fun refreshArchivedShow(showId: Long, force: Boolean): AppResult<ArchiveRefreshOutcome> {
         val show = showDao.getById(showId)
             ?: return AppResult.Error(AppError.Unknown(IllegalStateException("Show $showId not found")))
+
+        val checkedAt = show.tmdbCheckedAt
+        if (!force && checkedAt != null && clock.nowMillis() - checkedAt <= STALE_AFTER_MILLIS) {
+            return AppResult.Success(ArchiveRefreshOutcome(show))
+        }
 
         val detailsResult = tmdb.getShowDetails(show.tmdbId)
         val details = when (detailsResult) {
@@ -281,6 +298,7 @@ class ShowRepositoryImpl @Inject constructor(
         if (nextSeasonNumber == null) {
             transactionRunner.run {
                 showDao.updateMetadata(showId, details.title, details.posterPath, details.trackedSeasonNumbers.size, now)
+                showDao.setTmdbCheckedAt(showId, now)
             }
             return AppResult.Success(ArchiveRefreshOutcome(showDao.getById(showId)!!, newSeasonNumber = null))
         }
@@ -299,6 +317,8 @@ class ShowRepositoryImpl @Inject constructor(
                 updatedAt = now,
             )
             upsertSeasonEpisodes(showId, nextSeasonNumber, nextSeason.episodes, now)
+            storeOfficialDate(showId, nextSeasonNumber, details, nextSeason.episodes)
+            showDao.setTmdbCheckedAt(showId, now)
         }
 
         return AppResult.Success(ArchiveRefreshOutcome(showDao.getById(showId)!!, newSeasonNumber = nextSeasonNumber))
@@ -306,6 +326,26 @@ class ShowRepositoryImpl @Inject constructor(
 
     override suspend fun deleteShow(showId: Long) {
         showDao.deleteById(showId)
+    }
+
+    /**
+     * Records TMDB's date for the show's current season. Any official date, on the season or on
+     * its first episode, replaces a hand-entered one; an undated season leaves it alone.
+     */
+    private suspend fun storeOfficialDate(
+        showId: Long,
+        seasonNumber: Int,
+        details: TmdbShowDetails,
+        episodes: List<TmdbEpisode>,
+    ) {
+        val seasonAirDate = details.seasonAirDates[seasonNumber]
+        val firstEpisodeAirDate = episodes.minByOrNull { it.episodeNumber }?.airDate
+        showDao.setSeasonAirDate(
+            showId = showId,
+            seasonNumber = seasonNumber,
+            seasonAirDate = seasonAirDate,
+            hasOfficialDate = seasonAirDate != null || firstEpisodeAirDate != null,
+        )
     }
 
     /**

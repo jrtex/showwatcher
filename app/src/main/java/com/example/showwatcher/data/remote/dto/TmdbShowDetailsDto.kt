@@ -21,4 +21,5 @@ data class TmdbSeasonSummaryDto(
     @SerialName("season_number") val seasonNumber: Int,
     @SerialName("name") val name: String? = null,
     @SerialName("episode_count") val episodeCount: Int? = null,
+    @SerialName("air_date") val airDate: String? = null,
 )

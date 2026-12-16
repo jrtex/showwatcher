@@ -51,6 +51,11 @@ class TmdbRemoteDataSourceImpl @Inject constructor(
                             posterPath = dto.posterPath,
                             firstAirYear = parseYear(dto.firstAirDate),
                             trackedSeasonNumbers = dto.trackedSeasons.map { it.seasonNumber },
+                            seasonAirDates = dto.trackedSeasons
+                                .mapNotNull { season ->
+                                    season.airDate?.takeIf { it.isNotBlank() }?.let { season.seasonNumber to it }
+                                }
+                                .toMap(),
                         ),
                     )
                 }
@@ -70,7 +75,7 @@ class TmdbRemoteDataSourceImpl @Inject constructor(
                                 TmdbEpisode(
                                     episodeNumber = it.episodeNumber,
                                     name = it.name,
-                                    airDate = it.airDate,
+                                    airDate = it.airDate?.takeIf { date -> date.isNotBlank() },
                                     tmdbEpisodeId = it.id,
                                 )
                             },

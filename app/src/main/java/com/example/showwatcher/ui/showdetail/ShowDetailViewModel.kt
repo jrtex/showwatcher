@@ -7,6 +7,7 @@ import androidx.navigation.toRoute
 import com.example.showwatcher.data.AppResult
 import com.example.showwatcher.data.local.EpisodeEntity
 import com.example.showwatcher.data.local.ShowEntity
+import com.example.showwatcher.data.local.ShowStatus
 import com.example.showwatcher.data.repository.ShowRepository
 import com.example.showwatcher.data.repository.ToggleEvent
 import com.example.showwatcher.data.repository.ToggleOutcome
@@ -27,7 +28,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-data class ShowDetailData(val show: ShowEntity, val viewedSeason: Int, val episodes: List<EpisodeEntity>)
+data class ShowDetailData(val show: ShowEntity, val viewedSeason: Int, val episodes: List<EpisodeEntity>) {
+    /** A premiere date can be entered by hand only for the awaited season, while TMDB has no date for it. */
+    val canSetPremiereDate: Boolean
+        get() = show.status == ShowStatus.ACTIVE &&
+            viewedSeason == show.currentSeason &&
+            show.seasonAirDate == null &&
+            episodes.minByOrNull { it.episodeNumber }?.airDate == null
+}
 
 sealed class ShowDetailEvent {
     data class Banner(val message: String) : ShowDetailEvent()
@@ -137,6 +145,10 @@ class ShowDetailViewModel @Inject constructor(
             is AppResult.Error -> _events.emit(ShowDetailEvent.Error(result.error.toUserMessage()))
         }
         _isRefreshing.value = false
+    }
+
+    fun setPremiereDate(date: String?) {
+        viewModelScope.launch { repository.setManualPremiereDate(showId, date) }
     }
 
     fun deleteShow() {

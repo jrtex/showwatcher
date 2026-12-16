@@ -37,6 +37,7 @@ import com.example.showwatcher.ui.components.ConfirmDialog
 import com.example.showwatcher.ui.components.EmptyState
 import com.example.showwatcher.ui.components.EventBanner
 import com.example.showwatcher.ui.components.PosterImage
+import com.example.showwatcher.ui.components.PremiereDateField
 import com.example.showwatcher.ui.components.WatchProgressBar
 import kotlinx.coroutines.delay
 
@@ -136,6 +137,13 @@ fun ShowDetailScreen(
                                     ) {
                                         Text("Remove show")
                                     }
+                                }
+                                if (current.data.canSetPremiereDate) {
+                                    PremiereDateField(
+                                        date = show.manualPremiereDate,
+                                        onDateChange = { viewModel.setPremiereDate(it) },
+                                        modifier = Modifier.padding(top = 8.dp),
+                                    )
                                 }
                             }
                         }

@@ -197,7 +197,12 @@ fun ShowWatcherNavHost() {
         ) {
             composable<Destination.Upcoming> {
                 UpcomingScreen(
-                    onShowClick = { navController.navigate(Destination.ShowDetail(it)) },
+                    // Manually renewed shows are still archived, and Archive Detail has their controls.
+                    onShowClick = { showId, isRenewed ->
+                        navController.navigate(
+                            if (isRenewed) Destination.ArchiveDetail(showId) else Destination.ShowDetail(showId),
+                        )
+                    },
                     onSettingsClick = { navController.navigate(Destination.Settings) },
                 )
             }

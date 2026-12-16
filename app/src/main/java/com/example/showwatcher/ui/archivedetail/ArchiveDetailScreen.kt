@@ -35,6 +35,7 @@ import com.example.showwatcher.ui.common.UiState
 import com.example.showwatcher.ui.components.EmptyState
 import com.example.showwatcher.ui.components.EventBanner
 import com.example.showwatcher.ui.components.PosterImage
+import com.example.showwatcher.ui.components.PremiereDateField
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,18 +102,24 @@ fun ArchiveDetailScreen(
                                         Text("Reactivate")
                                     }
                                 }
-                                Row(
-                                    modifier = Modifier
-                                        .padding(top = 4.dp)
-                                        .clickable { viewModel.setCanceled(!show.canceled) },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Checkbox(
-                                        checked = show.canceled,
-                                        onCheckedChange = { viewModel.setCanceled(it) },
+                                LabeledCheckbox(
+                                    label = "Renewed",
+                                    checked = show.renewed,
+                                    onCheckedChange = { viewModel.setRenewed(it) },
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                                if (show.renewed) {
+                                    PremiereDateField(
+                                        date = show.manualPremiereDate,
+                                        onDateChange = { viewModel.setPremiereDate(it) },
+                                        modifier = Modifier.padding(start = 12.dp),
                                     )
-                                    Text("Canceled")
                                 }
+                                LabeledCheckbox(
+                                    label = "Canceled",
+                                    checked = show.canceled,
+                                    onCheckedChange = { viewModel.setCanceled(it) },
+                                )
                             }
                         }
                         LazyColumn(modifier = Modifier.fillMaxWidth()) {
@@ -138,6 +145,22 @@ fun ArchiveDetailScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LabeledCheckbox(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.clickable { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
+        Text(label)
     }
 }
 

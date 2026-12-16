@@ -6,6 +6,7 @@ import com.example.showwatcher.data.local.SeasonCacheDao
 import com.example.showwatcher.data.local.SeasonCacheMetaEntity
 import com.example.showwatcher.data.local.ShowDao
 import com.example.showwatcher.data.local.ShowEntity
+import com.example.showwatcher.data.local.ShowStatus
 import com.example.showwatcher.data.local.ShowUpcoming
 import com.example.showwatcher.data.local.ShowWithLastWatchedEpisode
 import com.example.showwatcher.data.local.ShowWithProgress
@@ -25,7 +26,7 @@ class FakeShowDao : ShowDao {
     override suspend fun getByTmdbId(tmdbId: Long): ShowEntity? = shows.values.find { it.tmdbId == tmdbId }
 
     override fun observeByStatusWithLastWatchedEpisode(status: String): Flow<List<ShowWithLastWatchedEpisode>> =
-        flowOf(shows.values.filter { it.status == status }.map { ShowWithLastWatchedEpisode(it, lastWatchedEpisodeAirDate = null) })
+        flowOf(shows.values.filter { it.status == status && !it.renewed }.map { ShowWithLastWatchedEpisode(it, lastWatchedEpisodeAirDate = null) })
 
     override fun observeActiveWithProgress(today: String, status: String): Flow<List<ShowWithProgress>> =
         flowOf(emptyList())
@@ -41,7 +42,12 @@ class FakeShowDao : ShowDao {
 
     override suspend fun advanceSeason(showId: Long, currentSeason: Int, totalSeasons: Int, updatedAt: Long) {
         val existing = shows.getValue(showId)
-        shows[showId] = existing.copy(currentSeason = currentSeason, totalSeasons = totalSeasons, updatedAt = updatedAt)
+        shows[showId] = existing.copy(
+            currentSeason = currentSeason,
+            totalSeasons = totalSeasons,
+            manualPremiereDate = null,
+            updatedAt = updatedAt,
+        )
     }
 
     override suspend fun updateMetadata(showId: Long, title: String, posterPath: String?, totalSeasons: Int, updatedAt: Long) {
@@ -51,12 +57,25 @@ class FakeShowDao : ShowDao {
 
     override suspend fun archive(showId: Long, status: String, archivedAt: Long, updatedAt: Long) {
         val existing = shows.getValue(showId)
-        shows[showId] = existing.copy(status = status, archivedAt = archivedAt, updatedAt = updatedAt)
+        shows[showId] = existing.copy(
+            status = status,
+            archivedAt = archivedAt,
+            manualPremiereDate = null,
+            seasonAirDate = null,
+            updatedAt = updatedAt,
+        )
     }
 
     override suspend fun reactivate(showId: Long, status: String, updatedAt: Long) {
         val existing = shows.getValue(showId)
-        shows[showId] = existing.copy(status = status, archivedAt = null, canceled = false, updatedAt = updatedAt)
+        shows[showId] = existing.copy(
+            status = status,
+            archivedAt = null,
+            canceled = false,
+            renewed = false,
+            manualPremiereDate = null,
+            updatedAt = updatedAt,
+        )
     }
 
     override suspend fun reactivateWithSeason(
@@ -71,6 +90,7 @@ class FakeShowDao : ShowDao {
             status = status,
             archivedAt = null,
             canceled = false,
+            renewed = false,
             currentSeason = currentSeason,
             totalSeasons = totalSeasons,
             updatedAt = updatedAt,
@@ -79,7 +99,49 @@ class FakeShowDao : ShowDao {
 
     override suspend fun setCanceled(showId: Long, canceled: Boolean, updatedAt: Long) {
         val existing = shows.getValue(showId)
-        shows[showId] = existing.copy(canceled = canceled, updatedAt = updatedAt)
+        if (existing.status != ShowStatus.ARCHIVED) return
+        shows[showId] = existing.copy(
+            canceled = canceled,
+            renewed = existing.renewed && !canceled,
+            manualPremiereDate = existing.manualPremiereDate.takeUnless { canceled },
+            updatedAt = updatedAt,
+        )
+    }
+
+    override suspend fun setRenewed(showId: Long, renewed: Boolean, updatedAt: Long) {
+        val existing = shows.getValue(showId)
+        if (existing.status != ShowStatus.ARCHIVED) return
+        shows[showId] = existing.copy(
+            renewed = renewed,
+            canceled = existing.canceled && !renewed,
+            manualPremiereDate = existing.manualPremiereDate.takeIf { renewed },
+            updatedAt = updatedAt,
+        )
+    }
+
+    override suspend fun setManualPremiereDate(showId: Long, date: String?, updatedAt: Long) {
+        val existing = shows.getValue(showId)
+        if (existing.seasonAirDate != null) return
+        if (existing.status != ShowStatus.ACTIVE && !existing.renewed) return
+        shows[showId] = existing.copy(manualPremiereDate = date, updatedAt = updatedAt)
+    }
+
+    override suspend fun setSeasonAirDate(
+        showId: Long,
+        seasonNumber: Int,
+        seasonAirDate: String?,
+        hasOfficialDate: Boolean,
+    ) {
+        val existing = shows.getValue(showId)
+        if (existing.status != ShowStatus.ACTIVE || existing.currentSeason != seasonNumber) return
+        shows[showId] = existing.copy(
+            seasonAirDate = seasonAirDate,
+            manualPremiereDate = existing.manualPremiereDate.takeUnless { hasOfficialDate },
+        )
+    }
+
+    override suspend fun setTmdbCheckedAt(showId: Long, checkedAt: Long) {
+        shows[showId] = shows.getValue(showId).copy(tmdbCheckedAt = checkedAt)
     }
 
     override suspend fun deleteById(showId: Long) {

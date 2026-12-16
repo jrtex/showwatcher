@@ -15,7 +15,10 @@ interface ShowRepository {
     /** Active shows whose current season's first episode has already aired. */
     fun observeActiveShowsWithProgress(): Flow<List<ShowWithProgress>>
 
-    /** Active shows whose current season's first episode hasn't aired yet (or has no known air date). */
+    /**
+     * Active shows whose current season's first episode hasn't aired yet (or has no known air
+     * date), plus archived shows manually marked renewed.
+     */
     fun observeUpcomingShows(): Flow<List<ShowUpcoming>>
     fun observeShow(showId: Long): Flow<ShowEntity?>
     suspend fun getShow(showId: Long): ShowEntity?
@@ -57,8 +60,20 @@ interface ShowRepository {
     /** §4.5: no TMDB check, no currentSeason change. */
     suspend fun reactivateShow(showId: Long)
 
-    /** Manually marks an archived show as canceled (or not); only affects how the Archive groups it. */
+    /**
+     * Manually marks an archived show as canceled (or not); only affects how the Archive groups
+     * it. Marking it canceled undoes [setRenewed].
+     */
     suspend fun setCanceled(showId: Long, canceled: Boolean)
+
+    /**
+     * Manually marks an archived show as renewed (or not) ahead of TMDB, which lists it under
+     * Upcoming. Marking it renewed undoes [setCanceled]; unmarking drops its manual premiere date.
+     */
+    suspend fun setRenewed(showId: Long, renewed: Boolean)
+
+    /** Hand-entered "YYYY-MM-DD" premiere date (null clears it), used until TMDB has an official one. */
+    suspend fun setManualPremiereDate(showId: Long, date: String?)
 
     /**
      * Post-implementation feature (the "v2 nicety" flagged in ANDROID_HANDOFF.md §4.5): checks
@@ -66,8 +81,10 @@ interface ShowRepository {
      * exists, reactivates the show onto that season (status -> active, `archivedAt` cleared) and
      * caches its episodes, same as a normal season advance. If TMDB has nothing new, only
      * show-level metadata (title/poster/totalSeasons) is refreshed and the show stays archived.
+     * With [force] off, does nothing if the last check was recent (same window as
+     * [refreshCurrentSeason]).
      */
-    suspend fun refreshArchivedShow(showId: Long): AppResult<ArchiveRefreshOutcome>
+    suspend fun refreshArchivedShow(showId: Long, force: Boolean = true): AppResult<ArchiveRefreshOutcome>
 
     /** §4.6: cascades to episodes and season_cache_meta via Room FKs. */
     suspend fun deleteShow(showId: Long)

@@ -6,6 +6,7 @@ import com.example.showwatcher.data.local.EpisodeEntity
 import com.example.showwatcher.data.local.SeasonCacheMetaEntity
 import com.example.showwatcher.data.local.ShowEntity
 import com.example.showwatcher.data.local.ShowStatus
+import com.example.showwatcher.data.local.ShowUpcoming
 import com.example.showwatcher.data.remote.TmdbEpisode
 import com.example.showwatcher.data.remote.TmdbSeasonEpisodes
 import com.example.showwatcher.data.remote.TmdbShowDetails
@@ -611,6 +612,203 @@ class ShowRepositoryImplTest {
         val result = repository.refreshArchivedShow(showId)
         assertTrue(result is AppResult.Error)
         assertEquals(ShowStatus.ARCHIVED, showDao.getById(showId)!!.status)
+    }
+
+    // ---- manual "Renewed" flag and premiere date ----
+
+    private suspend fun seedArchivedShow(): Long {
+        val showId = seedShow(currentSeason = 3, totalSeasons = 3)
+        showDao.archive(showId, archivedAt = 555L, updatedAt = 555L)
+        return showId
+    }
+
+    private fun stubDetails(seasons: List<Int>, seasonAirDates: Map<Int, String> = emptyMap()) {
+        tmdb.showDetailsResult = AppResult.Success(
+            TmdbShowDetails(
+                tmdbId = 42L,
+                title = "Test Show",
+                posterPath = null,
+                firstAirYear = 2020,
+                trackedSeasonNumbers = seasons,
+                seasonAirDates = seasonAirDates,
+            ),
+        )
+    }
+
+    private fun stubSeason(season: Int, vararg airDates: String?) {
+        tmdb.seasonEpisodesResults[season] = AppResult.Success(
+            TmdbSeasonEpisodes(
+                seasonNumber = season,
+                episodes = airDates.mapIndexed { i, date ->
+                    TmdbEpisode(episodeNumber = i + 1, name = "E${i + 1}", airDate = date, tmdbEpisodeId = season * 100L + i)
+                },
+            ),
+        )
+    }
+
+    @Test
+    fun `renewed and canceled unset each other`() = runTest {
+        val showId = seedArchivedShow()
+
+        repository.setCanceled(showId, true)
+        repository.setRenewed(showId, true)
+        assertTrue(showDao.getById(showId)!!.renewed)
+        assertFalse(showDao.getById(showId)!!.canceled)
+
+        repository.setManualPremiereDate(showId, "2027-03-05")
+        repository.setCanceled(showId, true)
+        val show = showDao.getById(showId)!!
+        assertTrue(show.canceled)
+        assertFalse(show.renewed)
+        assertNull(show.manualPremiereDate)
+    }
+
+    @Test
+    fun `unmarking renewed clears the manual date`() = runTest {
+        val showId = seedArchivedShow()
+        repository.setRenewed(showId, true)
+        repository.setManualPremiereDate(showId, "2027-03-05")
+
+        repository.setRenewed(showId, false)
+
+        assertFalse(showDao.getById(showId)!!.renewed)
+        assertNull(showDao.getById(showId)!!.manualPremiereDate)
+    }
+
+    @Test
+    fun `renewed flag and date survive a refresh that finds nothing new`() = runTest {
+        val showId = seedArchivedShow()
+        repository.setRenewed(showId, true)
+        repository.setManualPremiereDate(showId, "2027-03-05")
+        stubDetails(listOf(1, 2, 3))
+
+        repository.refreshArchivedShow(showId)
+
+        val show = showDao.getById(showId)!!
+        assertTrue(show.renewed)
+        assertEquals("2027-03-05", show.manualPremiereDate)
+        assertEquals(ShowStatus.ARCHIVED, show.status)
+    }
+
+    @Test
+    fun `undated official season replaces the renewed flag but keeps the manual date`() = runTest {
+        val showId = seedArchivedShow()
+        repository.setRenewed(showId, true)
+        repository.setManualPremiereDate(showId, "2027-03-05")
+        stubDetails(listOf(1, 2, 3, 4))
+        stubSeason(4)
+
+        repository.refreshArchivedShow(showId)
+
+        val show = showDao.getById(showId)!!
+        assertEquals(ShowStatus.ACTIVE, show.status)
+        assertEquals(4, show.currentSeason)
+        assertFalse(show.renewed)
+        assertEquals("2027-03-05", show.manualPremiereDate)
+
+        // TMDB dates the season later on: the official date takes over.
+        stubDetails(listOf(1, 2, 3, 4), seasonAirDates = mapOf(4 to "2027-04-01"))
+        repository.refreshCurrentSeason(showId, force = true)
+        assertEquals("2027-04-01", showDao.getById(showId)!!.seasonAirDate)
+        assertNull(showDao.getById(showId)!!.manualPremiereDate)
+    }
+
+    @Test
+    fun `official first episode date replaces the manual date`() = runTest {
+        val showId = seedArchivedShow()
+        repository.setRenewed(showId, true)
+        repository.setManualPremiereDate(showId, "2027-03-05")
+        stubDetails(listOf(1, 2, 3, 4))
+        stubSeason(4, "2027-04-01", null)
+
+        repository.refreshArchivedShow(showId)
+
+        assertNull(showDao.getById(showId)!!.manualPremiereDate)
+    }
+
+    @Test
+    fun `manual date is ignored for a plain archived show and for an officially dated season`() = runTest {
+        val archivedId = seedArchivedShow()
+        repository.setManualPremiereDate(archivedId, "2027-03-05")
+        assertNull(showDao.getById(archivedId)!!.manualPremiereDate)
+
+        stubDetails(listOf(1), seasonAirDates = mapOf(1 to "2027-04-01"))
+        stubSeason(1)
+        val datedId = (repository.addShow(tmdbId = 43L) as AppResult.Success).value
+        repository.setManualPremiereDate(datedId, "2027-03-05")
+        assertEquals("2027-04-01", showDao.getById(datedId)!!.seasonAirDate)
+        assertNull(showDao.getById(datedId)!!.manualPremiereDate)
+    }
+
+    @Test
+    fun `completing a season clears the manual date on advance and on archive`() = runTest {
+        val showId = seedShow(currentSeason = 1, totalSeasons = 2)
+        seedEpisode(showId, season = 1, episodeNumber = 1, airDate = null)
+        repository.setManualPremiereDate(showId, "2027-03-05")
+        stubDetails(listOf(1, 2))
+        stubSeason(2, null)
+
+        repository.setAllEpisodesWatched(showId, 1, true)
+        assertEquals(2, showDao.getById(showId)!!.currentSeason)
+        assertNull(showDao.getById(showId)!!.manualPremiereDate)
+
+        repository.setManualPremiereDate(showId, "2028-03-05")
+        repository.setAllEpisodesWatched(showId, 2, true)
+        assertEquals(ShowStatus.ARCHIVED, showDao.getById(showId)!!.status)
+        assertNull(showDao.getById(showId)!!.manualPremiereDate)
+    }
+
+    @Test
+    fun `non-forced archived refresh only calls TMDB when the last check is over 3 days old`() = runTest {
+        val showId = seedArchivedShow()
+        stubDetails(listOf(1, 2, 3))
+
+        repository.refreshArchivedShow(showId, force = false)
+        assertEquals(1, tmdb.getShowDetailsCallCount)
+
+        val threeDays = 3L * 24 * 60 * 60 * 1000
+        clock.time += threeDays
+        repository.refreshArchivedShow(showId, force = false)
+        assertEquals(1, tmdb.getShowDetailsCallCount)
+
+        clock.time += 1
+        repository.refreshArchivedShow(showId, force = false)
+        assertEquals(2, tmdb.getShowDetailsCallCount)
+    }
+
+    @Test
+    fun `upcoming date prefers episode, then season, then manual`() {
+        val show = ShowEntity(
+            tmdbId = 1L, title = "T", posterPath = null, firstAirYear = null, status = ShowStatus.ACTIVE,
+            currentSeason = 2, totalSeasons = 2, createdAt = 0L, updatedAt = 0L, archivedAt = null,
+            manualPremiereDate = "2027-01-01", seasonAirDate = "2027-02-02",
+        )
+        val byEpisode = ShowUpcoming(show, firstEpisodeAirDate = "2027-03-03", nextEpisodeAirDate = null)
+        assertEquals("2027-03-03", byEpisode.displayDate)
+        assertFalse(byEpisode.isManualDate)
+
+        val bySeason = ShowUpcoming(show, firstEpisodeAirDate = null, nextEpisodeAirDate = null)
+        assertEquals("2027-02-02", bySeason.displayDate)
+        assertFalse(bySeason.isManualDate)
+
+        val manual = ShowUpcoming(show.copy(seasonAirDate = null, renewed = true), null, null)
+        assertEquals("2027-01-01", manual.displayDate)
+        assertTrue(manual.isManualDate)
+        assertEquals(3, manual.upcomingSeason)
+    }
+
+    @Test
+    fun `unwatched episode from an earlier season does not hide the premiere date`() {
+        val show = ShowEntity(
+            tmdbId = 1L, title = "T", posterPath = null, firstAirYear = null, status = ShowStatus.ACTIVE,
+            currentSeason = 4, totalSeasons = 4, createdAt = 0L, updatedAt = 0L, archivedAt = null,
+            manualPremiereDate = "2027-03-05",
+        )
+        val leftover = ShowUpcoming(show, null, nextEpisodeAirDate = "2020-01-08", nextEpisodeSeasonNumber = 1)
+        assertEquals("2027-03-05", leftover.displayDate)
+
+        val current = ShowUpcoming(show, "2027-04-01", nextEpisodeAirDate = "2027-04-08", nextEpisodeSeasonNumber = 4)
+        assertEquals("2027-04-08", current.displayDate)
     }
 
     // ---- getShowSeasons (Add Show season picker) ----

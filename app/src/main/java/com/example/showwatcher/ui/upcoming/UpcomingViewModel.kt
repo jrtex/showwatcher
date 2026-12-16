@@ -44,7 +44,7 @@ class UpcomingViewModel @Inject constructor(
                 kind = ShowListKind.UPCOMING,
                 today = clock.today(),
                 title = { it.show.title },
-                sortDate = { it.nextEpisodeAirDate },
+                sortDate = { it.displayDate },
             )
         }
             .map<List<ShowUpcoming>, UiState<List<ShowUpcoming>>> { UiState.Content(it) }
@@ -68,23 +68,37 @@ class UpcomingViewModel @Inject constructor(
     private val _events = MutableSharedFlow<RefreshEvent>()
     val events: SharedFlow<RefreshEvent> = _events
 
-    /** Pull-to-refresh: re-fetches every show currently shown on this tab. */
+    /**
+     * Pull-to-refresh: re-fetches every show currently shown on this tab. Manually renewed shows
+     * are still archived, so they're checked for the new season that would make them official.
+     */
     fun refreshAll() {
         if (_isRefreshing.value) return
-        val ids = (uiState.value as? UiState.Content)?.data?.map { it.show.id } ?: return
-        if (ids.isEmpty()) return
+        val shows = (uiState.value as? UiState.Content)?.data?.map { it.show } ?: return
+        if (shows.isEmpty()) return
+        val (renewed, active) = shows.partition { it.renewed }
 
         viewModelScope.launch {
             _isRefreshing.value = true
             val semaphore = Semaphore(5)
-            val results = coroutineScope {
-                ids.map { id -> async { semaphore.withPermit { repository.refreshCurrentSeason(id, force = true) } } }.awaitAll()
+            val (activeResults, renewedResults) = coroutineScope {
+                val activeJobs = active.map { show ->
+                    async { semaphore.withPermit { repository.refreshCurrentSeason(show.id, force = true) } }
+                }
+                val renewedJobs = renewed.map { show ->
+                    async { semaphore.withPermit { repository.refreshArchivedShow(show.id) } }
+                }
+                activeJobs.awaitAll() to renewedJobs.awaitAll()
             }
-            val newSeasonCount = results.count { it is AppResult.Success && it.value.newSeasonAvailable != null }
-            val errorCount = results.count { it is AppResult.Error }
+            val newSeasonCount = activeResults.count { it is AppResult.Success && it.value.newSeasonAvailable != null }
+            val confirmedCount = renewedResults.count { it is AppResult.Success && it.value.newSeasonNumber != null }
+            val errorCount = (activeResults + renewedResults).count { it is AppResult.Error }
             _events.emit(
                 when {
                     errorCount > 0 -> RefreshEvent.Error("$errorCount show${if (errorCount == 1) "" else "s"} couldn't be refreshed")
+                    confirmedCount > 0 -> RefreshEvent.Banner(
+                        "$confirmedCount renewal${if (confirmedCount == 1) "" else "s"} confirmed by TMDB",
+                    )
                     newSeasonCount > 0 -> RefreshEvent.Banner(
                         "$newSeasonCount show${if (newSeasonCount == 1) "" else "s"} have new seasons available",
                     )

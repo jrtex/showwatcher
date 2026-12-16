@@ -1,6 +1,7 @@
 package com.example.showwatcher.ui.common
 
 import com.example.showwatcher.data.SortOrder
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,5 +67,26 @@ class ShowListFormattingTest {
         assertTrue(SortOrder.NEXT_EPISODE_FURTHEST.isDateSort())
         assertFalse(SortOrder.ALPHABETICAL_ASC.isDateSort())
         assertFalse(SortOrder.ALPHABETICAL_DESC.isDateSort())
+    }
+
+    @Test
+    fun `picker dates round-trip in any device time zone`() {
+        val original = TimeZone.getDefault()
+        try {
+            for (zone in listOf("America/Los_Angeles", "UTC", "Pacific/Auckland")) {
+                TimeZone.setDefault(TimeZone.getTimeZone(zone))
+                assertEquals(1_804_204_800_000L, isoDateToPickerMillis("2027-03-05"))
+                assertEquals("2027-03-05", pickerMillisToIsoDate(1_804_204_800_000L))
+            }
+        } finally {
+            TimeZone.setDefault(original)
+        }
+    }
+
+    @Test
+    fun `premiere label distinguishes official, manual and missing dates`() {
+        assertEquals("Premieres Mar 5, 2027", formatPremiere("2027-03-05", isManual = false))
+        assertEquals("Expected Mar 5, 2027", formatPremiere("2027-03-05", isManual = true))
+        assertEquals("Release date TBA", formatPremiere(null, isManual = false))
     }
 }

@@ -23,11 +23,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.showwatcher.data.ViewMode
+import com.example.showwatcher.data.local.ShowUpcoming
 import com.example.showwatcher.ui.common.RefreshEvent
 import com.example.showwatcher.ui.common.UiState
 import com.example.showwatcher.ui.common.asListEntries
-import com.example.showwatcher.ui.common.formatAirDate
 import com.example.showwatcher.ui.common.episodeLine
+import com.example.showwatcher.ui.common.formatPremiere
 import com.example.showwatcher.ui.common.withMonthHeaders
 import com.example.showwatcher.ui.components.BannerHost
 import com.example.showwatcher.ui.components.EmptyState
@@ -36,13 +37,23 @@ import com.example.showwatcher.ui.components.ShowListRow
 import com.example.showwatcher.ui.components.ShowsOverflowMenu
 import com.example.showwatcher.ui.components.showListEntries
 
-private fun formatPremiere(airDate: String?): String =
-    if (airDate == null) "Release date TBA" else "Premieres ${formatAirDate(airDate)}"
+/** Episode details when TMDB has dated the next episode, otherwise the season and its best-known premiere date. */
+private fun ShowUpcoming.listSubtitle(): String =
+    if (hasDatedNextEpisode) {
+        episodeLine(
+            season = nextEpisodeSeasonNumber,
+            episode = nextEpisodeNumber,
+            name = nextEpisodeName,
+            airDate = nextEpisodeAirDate,
+        )
+    } else {
+        "Season $upcomingSeason · ${formatPremiere(premiereDate, isManualDate)}"
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpcomingScreen(
-    onShowClick: (Long) -> Unit,
+    onShowClick: (showId: Long, isRenewed: Boolean) -> Unit,
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: UpcomingViewModel = hiltViewModel(),
@@ -82,10 +93,10 @@ fun UpcomingScreen(
                     }
                     is UiState.Content -> {
                         if (current.data.isEmpty()) {
-                            EmptyState("No upcoming shows — shows you add before their season premieres will appear here.")
+                            EmptyState("No upcoming shows — shows you add before their season premieres, or mark as renewed in the Archive, will appear here.")
                         } else if (viewMode == ViewMode.LIST) {
                             val entries = if (showMonthHeaders) {
-                                current.data.withMonthHeaders("shows", itemKey = { it.show.id }, date = { it.nextEpisodeAirDate })
+                                current.data.withMonthHeaders("shows", itemKey = { it.show.id }, date = { it.displayDate })
                             } else {
                                 current.data.asListEntries { it.show.id }
                             }
@@ -96,15 +107,9 @@ fun UpcomingScreen(
                                 showListEntries(entries) { item ->
                                     ShowListRow(
                                         title = item.show.title,
-                                        subtitle = episodeLine(
-                                            season = item.nextEpisodeSeasonNumber,
-                                            episode = item.nextEpisodeNumber,
-                                            name = item.nextEpisodeName,
-                                            airDate = item.nextEpisodeAirDate,
-                                            fallback = "Release date TBA",
-                                        ),
+                                        subtitle = item.listSubtitle(),
                                         posterPath = item.show.posterPath,
-                                        onClick = { onShowClick(item.show.id) },
+                                        onClick = { onShowClick(item.show.id, item.show.renewed) },
                                     )
                                 }
                             }
@@ -118,11 +123,11 @@ fun UpcomingScreen(
                                     ShowCard(
                                         title = item.show.title,
                                         posterPath = item.show.posterPath,
-                                        onClick = { onShowClick(item.show.id) },
+                                        onClick = { onShowClick(item.show.id, item.show.renewed) },
                                         modifier = Modifier.padding(6.dp),
                                         footer = {
-                                            Text("Season ${item.show.currentSeason}")
-                                            Text(formatPremiere(item.firstEpisodeAirDate))
+                                            Text("Season ${item.upcomingSeason}")
+                                            Text(formatPremiere(item.premiereDate, item.isManualDate))
                                         },
                                     )
                                 }
